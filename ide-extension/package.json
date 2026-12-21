@@ -1,0 +1,22 @@
+{
+  "name": "github-agent",
+  "displayName": "GitHub Agent",
+  "description": "Autonomous PR, Codebase Migration & Scope-Guardrail Agent (VS Code / Cursor extension)",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.90.0",
+    "node": ">=18.0.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {},
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./"
+  }
+}

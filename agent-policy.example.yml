@@ -1,0 +1,42 @@
+# GitHub Agent Policy Configuration
+# Schema defines scope rules, no-fly zones, migration rules, and guardrail settings
+
+version: "1.0"
+
+no_fly_zones:
+  - "auth/**"
+  - ".env*"
+  - "Dockerfile"
+  - ".github/workflows/**"
+
+allowed_scopes:
+  - name: "footer-only"
+    allowed_paths:
+      - "examples/footer.tsx"
+      - "examples/src/Footer.tsx"
+    allowed_symbols: []
+    intent: "Modify footer component only"
+  - name: "migration"
+    allowed_paths:
+      - "examples/**"
+      - "test/**"
+    allowed_symbols: []
+    intent: "V1 to V2 migration scope"
+
+migration_rules:
+  - name: "add_feature"
+    source_pattern: "**/v1/*"
+    target_pattern: "**/v2/*"
+    file_globs: ["**/*.py"]
+    description: "Migrate V1 feature modules to V2"
+  - name: "refactor_module"
+    source_pattern: "**/legacy/*"
+    target_pattern: "**/modern/*"
+    file_globs: ["**/*.py"]
+    description: "Refactor legacy modules"
+
+guardrails:
+  max_retries: 3
+  require_approval_receipt: true
+  require_draft_pr: true
+  allow_no_fly_override_label: "override-no-fly-zone"
