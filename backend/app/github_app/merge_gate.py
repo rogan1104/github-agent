@@ -29,6 +29,7 @@ from ..guardrails.receipt_verifier import (
     ApprovalReceipt,
     verify_approval_receipt,
 )
+from ..guardrails.secret_scanner import scan_diff_for_secrets
 
 
 class FileDiff(BaseModel):
@@ -173,6 +174,22 @@ def evaluate_pull_request(
                     rule="intent_alignment",
                     message=finding.reason,
                     severity=finding.severity,
+                )
+            )
+
+    if request.file_diffs:
+        secret_findings = scan_diff_for_secrets(request.file_diffs)
+        for sf in secret_findings:
+            violations.append(
+                PolicyViolation(
+                    kind="secret_detected",
+                    path=normalize_path(sf.path),
+                    rule=f"secret_scan:{sf.rule}",
+                    message=(
+                        f"Potential hardcoded secret ({sf.rule}) detected at "
+                        f"{sf.path}:{sf.line_number} ({sf.masked_preview})."
+                    ),
+                    severity=Severity.ERROR,
                 )
             )
 

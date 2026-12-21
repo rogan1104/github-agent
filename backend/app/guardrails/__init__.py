@@ -1,7 +1,8 @@
 """Guardrails package.
 
 Exports the deterministic policy engine, AST diff checker, caller impact map,
-intent drift checker, PR verification receipt, and signed approval receipt verifier.
+intent drift checker, secret scanner, PR verification receipt, and signed
+approval receipt verifier.
 """
 
 from .ast_checker import (
@@ -42,6 +43,10 @@ from .receipt_verifier import (
     sign_receipt,
     verify_approval_receipt,
 )
+from .secret_scanner import (
+    SecretFinding,
+    scan_diff_for_secrets,
+)
 
 __all__ = [
     "ApprovalReceipt",
@@ -54,6 +59,7 @@ __all__ = [
     "ParsedFile",
     "PolicyCheckResult",
     "PolicyViolation",
+    "SecretFinding",
     "Severity",
     "SymbolDiffResult",
     "SymbolImpact",
@@ -70,6 +76,7 @@ __all__ = [
     "normalize_path",
     "parse_python_symbols",
     "render_receipt_markdown",
+    "scan_diff_for_secrets",
     "sign_receipt",
     "verify_approval_receipt",
 ]

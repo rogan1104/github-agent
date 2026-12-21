@@ -1,0 +1,21 @@
+services:
+  github-agent-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: github-agent-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      AGENT_POLICY_PATH: /app/agent-policy.yml
+      AGENT_AUDIT_LOG: /app/.github-agent/audit.jsonl
+    volumes:
+      - ./agent-policy.example.yml:/app/agent-policy.yml:ro
+      - audit_data:/app/.github-agent
+    restart: unless-stopped
+
+volumes:
+  audit_data:
