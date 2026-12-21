@@ -14,7 +14,26 @@
     "onStartupFinished"
   ],
   "main": "./out/extension.js",
-  "contributes": {},
+  "contributes": {
+    "commands": [
+      {
+        "command": "githubAgent.startScopeLock",
+        "title": "GitHub Agent: Start Task Scope Lock"
+      },
+      {
+        "command": "githubAgent.approveAndSign",
+        "title": "GitHub Agent: Approve & Sign Current Changes"
+      },
+      {
+        "command": "githubAgent.quarantineExtras",
+        "title": "GitHub Agent: Move Out-of-Scope Edits to Quarantine Branch"
+      },
+      {
+        "command": "githubAgent.showStatus",
+        "title": "GitHub Agent: Show Guardrail Status"
+      }
+    ]
+  },
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./"

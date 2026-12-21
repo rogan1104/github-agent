@@ -24,6 +24,10 @@ from ..guardrails.receipt import (
     TestStatus,
     render_receipt_markdown,
 )
+from ..guardrails.receipt_verifier import (
+    ApprovalReceipt,
+    verify_approval_receipt,
+)
 
 
 class FileDiff(BaseModel):
@@ -44,6 +48,9 @@ class EvaluationRequest(BaseModel):
     repo_files: Optional[Dict[str, str]] = None
     test_status: TestStatus = "NOT_RUN"
     retry_count: int = Field(default=0, ge=0)
+    approval_receipt: Optional[ApprovalReceipt] = None
+    current_file_hashes: Optional[Dict[str, str]] = None
+    receipt_secret: Optional[str] = None
 
 
 class MergeGateDecision(BaseModel):
@@ -141,6 +148,26 @@ def evaluate_pull_request(
         impact_result = build_caller_impact_map(request.repo_files, modified_by_file)
         caller_impact_files = impact_result.total_affected_files
         caller_impact_summary = _format_caller_impact_summary(impact_result.impacts)
+
+    if policy.guardrails.require_approval_receipt and request.receipt_secret:
+        if request.approval_receipt is None:
+            violations.append(
+                PolicyViolation(
+                    kind="missing_approval_receipt",
+                    path="(receipt)",
+                    rule="approval_receipt",
+                    message="Policy requires a signed approval receipt, but none was provided.",
+                    severity=Severity.ERROR,
+                )
+            )
+        else:
+            violations.extend(
+                verify_approval_receipt(
+                    receipt=request.approval_receipt,
+                    current_file_hashes=request.current_file_hashes or {},
+                    secret=request.receipt_secret,
+                )
+            )
 
     total_files = len(policy_result.checked_files)
     if total_files == 0:

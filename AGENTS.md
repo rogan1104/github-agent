@@ -11,12 +11,15 @@
 - `backend/` — Python backend (FastAPI, policy engine, guardrails, LangGraph, sandbox, tests)
   - `backend/app/config.py` — Pydantic v2 policy schema (`AgentPolicy`, `ScopeRule`, `MigrationRule`, `GuardrailsConfig`) and `load_policy()`
   - `backend/app/guardrails/policy_engine.py` — Deterministic No-Fly Zone and active-scope evaluation (`evaluate_changed_files()`)
-  - `backend/app/github_app/` — GitHub App webhook/check integration (scaffold)
-  - `backend/app/main.py` — FastAPI entrypoint (`/health`, `/`)
-  - `backend/graph/` — LangGraph migration state machine (scaffold)
-  - `backend/sandbox/` — Docker + Pytest runner (scaffold)
-  - `backend/tests/` — Unit tests (`test_policy_engine.py`)
-- `ide-extension/` — TypeScript VS Code/Cursor extension (`scopeLock.ts`, `watcher.ts`, `quarantineBranchManager.ts`, `approvalReceipts.ts`)
+  - `backend/app/guardrails/ast_checker.py` — Tree-sitter / stdlib `ast` diff checker, symbol scoping, and caller impact map
+  - `backend/app/guardrails/receipt.py` — `PRVerificationReceipt` model and Markdown audit card renderer
+  - `backend/app/guardrails/receipt_verifier.py` — Canonical HMAC-SHA256 `ApprovalReceipt` signing and verification
+  - `backend/app/github_app/` — GitHub App webhook handler (`webhooks.py`) and PR merge gate (`merge_gate.py`)
+  - `backend/app/graph/` — LangGraph migration state machine (scaffold)
+  - `backend/app/sandbox/` — Docker + Pytest runner (scaffold)
+  - `backend/app/main.py` — FastAPI entrypoint (`/health`, `/`, `/guardrails/evaluate`, `/webhooks/github`)
+  - `backend/tests/` — Unit tests (`test_policy_engine.py`, `test_ast_checker.py`, `test_receipt_and_gate.py`, `test_receipt_verifier.py`)
+- `ide-extension/` — TypeScript VS Code/Cursor extension (`scopeLock.ts`, `watcher.ts`, `quarantineBranchManager.ts`, `approvalReceipts.ts`, `extension.ts`)
 - `examples/sample_v1_v2_repo/` — Sample target repo for migration testing
 - `agent-policy.example.yml` — Reference policy configuration
 
@@ -32,11 +35,13 @@
 
 ### Phase 1 — Core Guardrails MVP
 - [x] Policy config (`agent-policy.yml`), No-Fly Zones, and file scope checker
-- [ ] Tree-sitter AST diff checker, symbol-level scope locking, and caller blast-radius map
-- [ ] GitHub App webhook server, merge gate checks, and PR Verification Receipt
+- [x] Tree-sitter AST diff checker (with stdlib `ast` fallback), symbol-level scope locking, and caller blast-radius map
+- [x] GitHub App webhook server, merge gate checks, and PR Verification Receipt
 
 ### Phase 2 — IDE Integration
-- VS Code/Cursor extension with Scope Lock, real-time out-of-scope edit detection, Quarantine branches (`quarantine/<task>`), Intent-to-Diff note capture, and signed Approval Receipts attached to commits.
+- [x] Framework-agnostic core modules (`scopeLock.ts`, `watcher.ts`, `quarantineBranchManager.ts`, `approvalReceipts.ts`) and VS Code/Cursor entrypoint (`extension.ts`)
+- [x] Backend signed `ApprovalReceipt` verifier (`receipt_verifier.py`) integrated with merge gate using canonical JSON HMAC-SHA256 signatures
+- [ ] Live VS Code/Cursor packaging & `tsc` compilation verification (requires `typescript` + `@types/vscode` install)
 
 ### Phase 3 — Autonomous Execution
 - LangGraph migration state machine (V1-to-V2 dry-run risk tiering + edits), automated Pytest unit test backfilling, Docker sandbox runner with bounded self-healing retry loop (max 3 attempts), and V1-vs-V2 differential testing.
