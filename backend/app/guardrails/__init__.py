@@ -1,7 +1,7 @@
 """Guardrails package.
 
 Exports the deterministic policy engine, AST diff checker, caller impact map,
-PR verification receipt, and signed approval receipt verifier primitives.
+intent drift checker, PR verification receipt, and signed approval receipt verifier.
 """
 
 from .ast_checker import (
@@ -16,6 +16,12 @@ from .ast_checker import (
     diff_modified_symbols,
     get_parser_backend,
     parse_python_symbols,
+)
+from .intent_checker import (
+    IntentCheckResult,
+    IntentDriftFinding,
+    IntentJudgeFn,
+    check_intent_alignment,
 )
 from .policy_engine import (
     PolicyCheckResult,
@@ -41,6 +47,9 @@ __all__ = [
     "ApprovalReceipt",
     "CallerImpactResult",
     "CallerRef",
+    "IntentCheckResult",
+    "IntentDriftFinding",
+    "IntentJudgeFn",
     "PRVerificationReceipt",
     "ParsedFile",
     "PolicyCheckResult",
@@ -51,6 +60,7 @@ __all__ = [
     "SymbolInfo",
     "build_caller_impact_map",
     "canonical_receipt_payload",
+    "check_intent_alignment",
     "check_symbol_scope",
     "compute_receipt_signature",
     "diff_modified_symbols",

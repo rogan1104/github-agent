@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Literal
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,7 @@ class PRVerificationReceipt(BaseModel):
     test_status: TestStatus = "NOT_RUN"
     retry_count: int = Field(default=0, ge=0)
     parser_backend: str = "stdlib-ast"
+    intent_alignment_score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 
 def render_receipt_markdown(receipt: PRVerificationReceipt) -> str:
@@ -50,6 +51,9 @@ def render_receipt_markdown(receipt: PRVerificationReceipt) -> str:
         f"| Retry Count | {receipt.retry_count} |",
         f"| Parser Backend | `{receipt.parser_backend}` |",
     ]
+
+    if receipt.intent_alignment_score is not None:
+        lines.append(f"| Intent Alignment | {receipt.intent_alignment_score * 100:.0f}% |")
 
     if receipt.caller_impact_summary:
         lines.extend(["", "### Caller Impact"])

@@ -13,6 +13,7 @@ from ..guardrails.ast_checker import (
     diff_modified_symbols,
     get_parser_backend,
 )
+from ..guardrails.intent_checker import check_intent_alignment
 from ..guardrails.policy_engine import (
     PolicyViolation,
     Severity,
@@ -51,6 +52,7 @@ class EvaluationRequest(BaseModel):
     approval_receipt: Optional[ApprovalReceipt] = None
     current_file_hashes: Optional[Dict[str, str]] = None
     receipt_secret: Optional[str] = None
+    intent: Optional[str] = None
 
 
 class MergeGateDecision(BaseModel):
@@ -68,6 +70,15 @@ def _get_allowed_symbols(policy: AgentPolicy, active_scope_name: Optional[str]) 
         if scope.name == active_scope_name:
             return list(scope.allowed_symbols)
     return []
+
+
+def _get_scope_intent(policy: AgentPolicy, active_scope_name: Optional[str]) -> Optional[str]:
+    if active_scope_name is None:
+        return None
+    for scope in policy.allowed_scopes:
+        if scope.name == active_scope_name:
+            return scope.intent
+    return None
 
 
 def _format_caller_impact_summary(impacts: list) -> List[str]:
@@ -149,6 +160,22 @@ def evaluate_pull_request(
         caller_impact_files = impact_result.total_affected_files
         caller_impact_summary = _format_caller_impact_summary(impact_result.impacts)
 
+    effective_intent = request.intent or _get_scope_intent(policy, request.active_scope_name)
+    intent_alignment_score: Optional[float] = None
+    if effective_intent and request.file_diffs:
+        intent_res = check_intent_alignment(effective_intent, request.file_diffs)
+        intent_alignment_score = intent_res.alignment_score
+        for finding in intent_res.findings:
+            violations.append(
+                PolicyViolation(
+                    kind="intent_drift",
+                    path=finding.path,
+                    rule="intent_alignment",
+                    message=finding.reason,
+                    severity=finding.severity,
+                )
+            )
+
     if policy.guardrails.require_approval_receipt and request.receipt_secret:
         if request.approval_receipt is None:
             violations.append(
@@ -199,6 +226,7 @@ def evaluate_pull_request(
         test_status=request.test_status,
         retry_count=request.retry_count,
         parser_backend=parser_backend,
+        intent_alignment_score=intent_alignment_score,
     )
 
     return MergeGateDecision(

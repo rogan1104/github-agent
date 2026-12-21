@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 
 from .config import AgentPolicy, load_policy
+from .dashboard import render_dashboard_html
 from .github_app.client import GitHubClient
 from .github_app.merge_gate import (
     EvaluationRequest,
@@ -44,6 +46,15 @@ async def health() -> Dict[str, str]:
 async def root() -> Dict[str, str]:
     """Root endpoint returning basic service info."""
     return {"service": "GitHub Agent", "phase": "3 - Autonomous Execution"}
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard() -> HTMLResponse:
+    """Serve the interactive Guardrail Dashboard HTML page."""
+    policy_path_env = os.environ.get("AGENT_POLICY_PATH", "").strip()
+    policy_path = Path(policy_path_env) if policy_path_env else DEFAULT_POLICY_PATH
+    policy = load_policy(policy_path)
+    return HTMLResponse(content=render_dashboard_html(policy))
 
 
 @app.post("/guardrails/evaluate", response_model=MergeGateDecision)
