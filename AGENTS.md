@@ -15,10 +15,10 @@
   - `backend/app/guardrails/receipt.py` — `PRVerificationReceipt` model and Markdown audit card renderer
   - `backend/app/guardrails/receipt_verifier.py` — Canonical HMAC-SHA256 `ApprovalReceipt` signing and verification
   - `backend/app/github_app/` — GitHub App webhook handler (`webhooks.py`) and PR merge gate (`merge_gate.py`)
-  - `backend/app/graph/` — LangGraph migration state machine (scaffold)
-  - `backend/app/sandbox/` — Docker + Pytest runner (scaffold)
+  - `backend/app/graph/` — Dry-run risk tiering (`dry_run.py`), test backfill (`test_backfill.py`), and LangGraph/FSM migration workflow (`migration_graph.py`)
+  - `backend/app/sandbox/` — Isolated Docker/subprocess Pytest runner (`docker_runner.py`) and V1-vs-V2 differential tester (`differential_tester.py`)
   - `backend/app/main.py` — FastAPI entrypoint (`/health`, `/`, `/guardrails/evaluate`, `/webhooks/github`)
-  - `backend/tests/` — Unit tests (`test_policy_engine.py`, `test_ast_checker.py`, `test_receipt_and_gate.py`, `test_receipt_verifier.py`)
+  - `backend/tests/` — Unit tests (`test_policy_engine.py`, `test_ast_checker.py`, `test_receipt_and_gate.py`, `test_receipt_verifier.py`, `test_sandbox_and_diff.py`, `test_migration_graph.py`)
 - `ide-extension/` — TypeScript VS Code/Cursor extension (`scopeLock.ts`, `watcher.ts`, `quarantineBranchManager.ts`, `approvalReceipts.ts`, `extension.ts`)
 - `examples/sample_v1_v2_repo/` — Sample target repo for migration testing
 - `agent-policy.example.yml` — Reference policy configuration
@@ -44,7 +44,9 @@
 - [ ] Live VS Code/Cursor packaging & `tsc` compilation verification (requires `typescript` + `@types/vscode` install)
 
 ### Phase 3 — Autonomous Execution
-- LangGraph migration state machine (V1-to-V2 dry-run risk tiering + edits), automated Pytest unit test backfilling, Docker sandbox runner with bounded self-healing retry loop (max 3 attempts), and V1-vs-V2 differential testing.
+- [x] Dry-run migration risk tiering (`SAFE_AUTO_MIGRATE` / `NEEDS_HUMAN_REVIEW` / `DYNAMIC_RISKY`) and Pytest backfill stub discovery
+- [x] Docker + subprocess-tempdir Pytest sandbox runner and isolated V1-vs-V2 differential equivalence tester
+- [x] LangGraph / deterministic FSM migration state machine with bounded self-healing retry loop (max 3 attempts) and runnable V1→V2 demo (`examples/sample_v1_v2_repo/run_demo.py`)
 
 ## Coding Conventions
 

@@ -55,6 +55,18 @@ pip install -e .  # or install dependencies listed in backend/pyproject.toml
 python -c "from app.main import app; print('ok')"  # health app import check
 ```
 
+## Quick Start / Running Tests & Demo
+
+```bash
+# Run backend test suite
+cd backend
+pytest -v
+
+# Run end-to-end Phase 3 V1 -> V2 migration demo
+cd ..
+python3 examples/sample_v1_v2_repo/run_demo.py
+```
+
 ## Policy Configuration
 
 Copy `agent-policy.example.yml` to `agent-policy.yml` and adjust to
