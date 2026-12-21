@@ -9,11 +9,13 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .audit_log import DEFAULT_AUDIT_LOG_PATH, summarize_audit_history
 from .config import load_policy
 from .github_app.merge_gate import EvaluationRequest, evaluate_pull_request
 from .graph.dry_run import run_migration_dry_run
 from .graph.test_backfill import find_untested_symbols
 from .guardrails.policy_engine import evaluate_changed_files
+from .hooks import install_pre_commit_hook, uninstall_pre_commit_hook
 
 
 def _load_python_files(directory: Path) -> Dict[str, str]:
@@ -135,6 +137,46 @@ def _cmd_demo(_: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_install_hook(args: argparse.Namespace) -> int:
+    try:
+        hook_path = install_pre_commit_hook(
+            repo_root=args.repo,
+            policy_path=args.policy,
+            force=args.force,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Installed GitHub Agent pre-commit hook at {hook_path}")
+    return 0
+
+
+def _cmd_uninstall_hook(args: argparse.Namespace) -> int:
+    removed = uninstall_pre_commit_hook(repo_root=args.repo)
+    if removed:
+        print("Removed GitHub Agent managed pre-commit hook.")
+        return 0
+    print("No managed GitHub Agent pre-commit hook found (nothing removed).")
+    return 0
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    summary = summarize_audit_history(log_path=args.log, limit=args.limit)
+    if args.json:
+        print(json.dumps(summary.model_dump(), indent=2))
+        return 0
+    print(
+        f"Audit Summary: {summary.total_runs} run(s) "
+        f"(pass={summary.pass_count}, blocked={summary.blocked_count}, "
+        f"pass_rate={summary.pass_rate_pct:.1f}%, avg_scope_match={summary.avg_scope_match_pct:.1f}%)"
+    )
+    if summary.top_violation_kinds:
+        print("Top Violations:")
+        for kind, count in summary.top_violation_kinds.items():
+            print(f"  - {kind}: {count}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="github-agent",
@@ -163,6 +205,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_demo = sub.add_parser("demo", help="Run end-to-end V1-to-V2 migration demo")
     p_demo.set_defaults(func=_cmd_demo)
+
+    p_inst = sub.add_parser("install-hook", help="Install managed git pre-commit hook")
+    p_inst.add_argument("--repo", default=".", help="Path to git repository root")
+    p_inst.add_argument("--policy", required=True, help="Path to agent-policy.yml")
+    p_inst.add_argument("--force", action="store_true", help="Overwrite existing unmanaged hook")
+    p_inst.set_defaults(func=_cmd_install_hook)
+
+    p_uninst = sub.add_parser("uninstall-hook", help="Remove managed git pre-commit hook")
+    p_uninst.add_argument("--repo", default=".", help="Path to git repository root")
+    p_uninst.set_defaults(func=_cmd_uninstall_hook)
+
+    p_audit = sub.add_parser("audit", help="Show JSONL guardrail audit summary")
+    p_audit.add_argument("--log", default=str(DEFAULT_AUDIT_LOG_PATH), help="Path to audit JSONL file")
+    p_audit.add_argument("--limit", type=int, default=20, help="Max recent entries to summarize")
+    p_audit.add_argument("--json", action="store_true", help="Output strict JSON")
+    p_audit.set_defaults(func=_cmd_audit)
 
     return parser
 

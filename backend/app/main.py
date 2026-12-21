@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from .audit_log import AuditSummary, DEFAULT_AUDIT_LOG_PATH, summarize_audit_history
 from .config import AgentPolicy, load_policy
 from .dashboard import render_dashboard_html
 from .github_app.client import GitHubClient
@@ -55,6 +56,14 @@ async def dashboard() -> HTMLResponse:
     policy_path = Path(policy_path_env) if policy_path_env else DEFAULT_POLICY_PATH
     policy = load_policy(policy_path)
     return HTMLResponse(content=render_dashboard_html(policy))
+
+
+@app.get("/audit/summary", response_model=AuditSummary)
+async def audit_summary(limit: int = 20) -> AuditSummary:
+    """Return aggregated metrics from the append-only JSONL audit log."""
+    log_env = os.environ.get("AGENT_AUDIT_LOG", "").strip()
+    log_path = Path(log_env) if log_env else DEFAULT_AUDIT_LOG_PATH
+    return summarize_audit_history(log_path=log_path, limit=limit)
 
 
 @app.post("/guardrails/evaluate", response_model=MergeGateDecision)
