@@ -67,6 +67,17 @@ cd ..
 python3 examples/sample_v1_v2_repo/run_demo.py
 ```
 
+## Environment Variables
+
+| Variable | Purpose |
+| --- | --- |
+| `GITHUB_WEBHOOK_SECRET` | HMAC-SHA256 secret used to verify `X-Hub-Signature-256` on `POST /webhooks/github` |
+| `GITHUB_TOKEN` | GitHub token enabling live PR file fetching, receipt comments, and Check Runs on webhooks |
+| `AGENT_POLICY_PATH` | Optional path to a custom `agent-policy.yml` (defaults to `agent-policy.example.yml`) |
+| `LLM_PROVIDER` | Provider for `make_llm_proposer()`: `gemini` (default), `openai`, or `anthropic` |
+| `LLM_MODEL` | Optional model override (defaults to `gemini-2.0-flash`, `gpt-4o-mini`, or `claude-3-5-sonnet-latest`) |
+| `LLM_API_KEY` | API key for the selected LLM provider (falls back to `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`) |
+
 ## Policy Configuration
 
 Copy `agent-policy.example.yml` to `agent-policy.yml` and adjust to

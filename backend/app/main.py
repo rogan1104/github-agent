@@ -1,7 +1,7 @@
 """FastAPI application entrypoint for GitHub Agent backend.
 
 Provides health checks, deterministic PR guardrail evaluation, and GitHub App
-webhook ingestion endpoints.
+webhook ingestion (with optional live GitHub API check-run & receipt posting).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 
 from .config import AgentPolicy, load_policy
+from .github_app.client import GitHubClient
 from .github_app.merge_gate import (
     EvaluationRequest,
     MergeGateDecision,
@@ -42,7 +43,7 @@ async def health() -> Dict[str, str]:
 @app.get("/")
 async def root() -> Dict[str, str]:
     """Root endpoint returning basic service info."""
-    return {"service": "GitHub Agent", "phase": "1 - Core Guardrails MVP"}
+    return {"service": "GitHub Agent", "phase": "3 - Autonomous Execution"}
 
 
 @app.post("/guardrails/evaluate", response_model=MergeGateDecision)
@@ -67,7 +68,7 @@ async def github_webhook(
     x_github_event: Optional[str] = Header(default=None),
     x_hub_signature_256: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
-    """Verify (when secret configured), parse, and acknowledge GitHub webhooks."""
+    """Verify (when secret configured), parse, and optionally enforce GitHub webhooks."""
     raw_body = await request.body()
     webhook_secret = os.environ.get("GITHUB_WEBHOOK_SECRET", "")
 
@@ -87,4 +88,52 @@ async def github_webhook(
     if parsed is None:
         return {"status": "ignored", "event_type": x_github_event}
 
-    return {"status": "accepted", "event": parsed.model_dump()}
+    github_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if (
+        parsed.event_type == "pull_request"
+        and github_token
+        and parsed.repo_full_name
+        and parsed.pr_number is not None
+    ):
+        policy_path_env = os.environ.get("AGENT_POLICY_PATH", "").strip()
+        policy_path = Path(policy_path_env) if policy_path_env else DEFAULT_POLICY_PATH
+        policy = load_policy(policy_path)
+        has_override = policy.guardrails.allow_no_fly_override_label in parsed.labels
+
+        with GitHubClient(token=github_token) as gh:
+            changed_files = gh.get_pr_files(parsed.repo_full_name, parsed.pr_number)
+            decision = evaluate_pull_request(
+                EvaluationRequest(
+                    changed_files=changed_files,
+                    has_no_fly_override=has_override,
+                ),
+                policy,
+            )
+            gh.post_pr_comment(
+                parsed.repo_full_name,
+                parsed.pr_number,
+                decision.markdown_summary,
+            )
+            if parsed.head_sha:
+                gh.create_check_run(
+                    repo=parsed.repo_full_name,
+                    name="GitHub Agent Guardrails",
+                    head_sha=parsed.head_sha,
+                    conclusion=decision.conclusion,
+                    title=f"Guardrails: {decision.receipt.overall_status}",
+                    summary=decision.markdown_summary,
+                )
+
+        return {
+            "status": "evaluated",
+            "mode": "live",
+            "event": parsed.model_dump(),
+            "conclusion": decision.conclusion,
+            "receipt": decision.receipt.model_dump(),
+        }
+
+    return {
+        "status": "accepted",
+        "mode": "dry_run",
+        "event": parsed.model_dump(),
+    }

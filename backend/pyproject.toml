@@ -19,7 +19,7 @@ dev = ["pytest>=8.0", "mypy>=1.5"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-asyncio_mode = "auto"
+# asyncio_mode = "auto"  # Enable when pytest-asyncio is installed
 
 [tool.langgraph]
 state_machine_version = "0.12"

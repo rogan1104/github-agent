@@ -1,5 +1,6 @@
-"""GitHub App integration package (webhooks and PR merge gate)."""
+"""GitHub App integration package (client, webhooks, and PR merge gate)."""
 
+from .client import CheckConclusion, GitHubClient
 from .merge_gate import (
     EvaluationRequest,
     FileDiff,
@@ -13,8 +14,10 @@ from .webhooks import (
 )
 
 __all__ = [
+    "CheckConclusion",
     "EvaluationRequest",
     "FileDiff",
+    "GitHubClient",
     "MergeGateDecision",
     "ParsedWebhookEvent",
     "evaluate_pull_request",

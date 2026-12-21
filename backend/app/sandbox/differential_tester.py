@@ -45,6 +45,8 @@ print(json.dumps(results))
 class TestVector(BaseModel):
     """A single named input vector for differential comparison."""
 
+    __test__ = False
+
     name: str
     args: List[Any] = Field(default_factory=list)
     kwargs: Dict[str, Any] = Field(default_factory=dict)
