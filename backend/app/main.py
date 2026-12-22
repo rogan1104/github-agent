@@ -7,9 +7,11 @@ webhook ingestion (with optional live GitHub API check-run & receipt posting).
 from __future__ import annotations
 
 import json
+import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, AsyncIterator, Dict, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -28,7 +30,21 @@ from .github_app.webhooks import parse_webhook_event, verify_github_signature
 
 DEFAULT_POLICY_PATH = Path(__file__).resolve().parents[2] / "agent-policy.example.yml"
 
-app = FastAPI(title="GitHub Agent", version="0.1.0")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Warn at startup when webhook signature verification is disabled."""
+    if not os.environ.get("GITHUB_WEBHOOK_SECRET", "").strip():
+        logger.warning(
+            "WARNING: GITHUB_WEBHOOK_SECRET is not set; webhook signatures are NOT "
+            "verified, and live webhooks (GITHUB_TOKEN set) will be refused with HTTP 503."
+        )
+    yield
+
+
+app = FastAPI(title="GitHub Agent", version="0.1.0", lifespan=_lifespan)
 
 
 def _resolve_policy_path(explicit_path: Optional[str] = None) -> Path:
@@ -95,8 +111,15 @@ async def github_webhook(
     x_hub_signature_256: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
     """Verify (when secret configured), parse, and optionally enforce GitHub webhooks."""
-    raw_body = await request.body()
     webhook_secret = os.environ.get("GITHUB_WEBHOOK_SECRET", "")
+    github_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if github_token and not webhook_secret.strip():
+        raise HTTPException(
+            status_code=503,
+            detail="GITHUB_WEBHOOK_SECRET must be set to process live webhooks",
+        )
+
+    raw_body = await request.body()
 
     if webhook_secret:
         if not verify_github_signature(raw_body, x_hub_signature_256, webhook_secret):
@@ -114,7 +137,6 @@ async def github_webhook(
     if parsed is None:
         return {"status": "ignored", "event_type": x_github_event}
 
-    github_token = os.environ.get("GITHUB_TOKEN", "").strip()
     if parsed.event_type == "issue_comment" and parsed.command:
         policy = load_policy(_resolve_policy_path())
         if github_token and parsed.repo_full_name and parsed.pr_number is not None:

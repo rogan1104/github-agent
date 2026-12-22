@@ -27,9 +27,13 @@ def _fetch_pr_python_files(
     gh: GitHubClient,
     repo: str,
     pr_number: int,
-    ref: str,
+    ref: Optional[str],
 ) -> Dict[str, str]:
-    changed = gh.get_pr_files(repo, pr_number)
+    """Fetch the PR's Python files at *ref*, or at the PR's head commit if unset."""
+    if not ref:
+        # The SHA (unlike the branch name) also resolves for PRs from forks.
+        ref = str(gh.get_pull_request(repo, pr_number)["head"]["sha"])
+    changed = gh.get_pr_files(repo, pr_number, include_removed=False)
     py_files: Dict[str, str] = {}
     for file_path in changed:
         if file_path.endswith(".py"):
@@ -41,16 +45,18 @@ def handle_agent_command(
     event: ParsedWebhookEvent,
     policy: AgentPolicy,
     github_client: Optional[GitHubClient] = None,
-    ref: str = "HEAD",
+    ref: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute a parsed ``@agent <command>`` PR comment event deterministically.
 
     When *github_client* is provided (and ``repo_full_name`` + ``pr_number`` are
-    set), the response Markdown is also posted back as a PR comment.
+    set), the response Markdown is also posted back as a PR comment. File
+    contents are read at *ref*, else ``event.head_sha``, else the PR's head SHA.
     """
     cmd = (event.command or "help").strip().lower()
     repo = event.repo_full_name
     pr_number = event.pr_number
+    content_ref = ref or event.head_sha
 
     if cmd == "help":
         markdown = HELP_MARKDOWN
@@ -80,7 +86,7 @@ def handle_agent_command(
                 "command": cmd,
                 "markdown": "GitHub client not configured; skipping live `@agent dry-run`.",
             }
-        py_files = _fetch_pr_python_files(github_client, repo, pr_number, ref=ref)
+        py_files = _fetch_pr_python_files(github_client, repo, pr_number, ref=content_ref)
         report = run_migration_dry_run(py_files, policy)
         lines: List[str] = [
             "### GitHub Agent — Migration Dry-Run Risk Report",
@@ -103,7 +109,7 @@ def handle_agent_command(
                 "command": cmd,
                 "markdown": "GitHub client not configured; skipping live `@agent backfill`.",
             }
-        py_files = _fetch_pr_python_files(github_client, repo, pr_number, ref=ref)
+        py_files = _fetch_pr_python_files(github_client, repo, pr_number, ref=content_ref)
         source_only = {k: v for k, v in py_files.items() if not Path(k).name.startswith("test_")}
         tests_only = {k: v for k, v in py_files.items() if Path(k).name.startswith("test_")}
         untested = find_untested_symbols(source_only, tests_only)

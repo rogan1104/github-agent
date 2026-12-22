@@ -12,6 +12,13 @@ services:
     environment:
       AGENT_POLICY_PATH: /app/agent-policy.yml
       AGENT_AUDIT_LOG: /app/.github-agent/audit.jsonl
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      RECEIPT_SIGNING_SECRET: ${RECEIPT_SIGNING_SECRET:-}
+      # An empty LLM_PROVIDER is rejected by the backend, so use its default.
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
     volumes:
       - ./agent-policy.example.yml:/app/agent-policy.yml:ro
       - audit_data:/app/.github-agent

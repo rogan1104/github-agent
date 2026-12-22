@@ -46,13 +46,35 @@ class GitHubClient:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def get_pr_files(self, repo: str, pr_number: int) -> List[str]:
-        """Return changed file paths for a pull request."""
+    def get_pull_request(self, repo: str, pr_number: int) -> Dict[str, Any]:
+        """Return pull request metadata (including ``head.sha``)."""
+        url = f"{self.base_url}/repos/{repo}/pulls/{pr_number}"
+        resp = self._client.get(url, headers=self._headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_pr_files(
+        self,
+        repo: str,
+        pr_number: int,
+        include_removed: bool = True,
+    ) -> List[str]:
+        """Return changed file paths for a pull request.
+
+        Pass ``include_removed=False`` when fetching contents at the PR head,
+        where files deleted by the PR no longer exist.
+        """
         url = f"{self.base_url}/repos/{repo}/pulls/{pr_number}/files"
         resp = self._client.get(url, headers=self._headers())
         resp.raise_for_status()
         items = resp.json()
-        return [item["filename"] for item in items if isinstance(item, dict) and "filename" in item]
+        return [
+            item["filename"]
+            for item in items
+            if isinstance(item, dict)
+            and "filename" in item
+            and (include_removed or item.get("status") != "removed")
+        ]
 
     def get_file_content(self, repo: str, path: str, ref: str) -> str:
         """Fetch and base64-decode a file's UTF-8 content at a given git ref."""

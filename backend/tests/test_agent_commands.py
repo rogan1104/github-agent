@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+from typing import Optional
 
 import httpx
+import pytest
 
 from app.config import AgentPolicy, GuardrailsConfig, MigrationRule, ScopeRule
 from app.github_app import (
@@ -42,11 +44,28 @@ def _make_event(command: str) -> ParsedWebhookEvent:
     )
 
 
-def _mock_github_client(posted_comments: list):
+PR_HEAD_SHA = "c0ffee" * 6 + "abcd"
+
+
+def _mock_github_client(posted_comments: list, content_refs: Optional[list] = None):
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if "/contents/" in url and content_refs is not None:
+            content_refs.append(request.url.params["ref"])
+        if request.method == "GET" and url.endswith("/pulls/7"):
+            return httpx.Response(
+                200, json={"number": 7, "head": {"ref": "feat/x", "sha": PR_HEAD_SHA}}
+            )
         if request.method == "GET" and url.endswith("/pulls/7/files"):
-            return httpx.Response(200, json=[{"filename": "billing.py"}, {"filename": "auth/login.py"}])
+            return httpx.Response(
+                200,
+                json=[
+                    {"filename": "billing.py", "status": "modified"},
+                    {"filename": "auth/login.py", "status": "added"},
+                    # Its contents are a 404 at the PR head, like on GitHub.
+                    {"filename": "auth/removed.py", "status": "removed"},
+                ],
+            )
         if request.method == "GET" and "/contents/billing.py" in url:
             src = "def calc(x):\n    return x * 2\n\ndef unused():\n    return 1\n"
             return httpx.Response(
@@ -88,6 +107,7 @@ def test_agent_check_command_posts_receipt():
     res = handle_agent_command(_make_event("check"), _policy(), github_client=gh)
     assert res["status"] == "failure"  # auth/login.py hits no-fly zone
     assert "PR Verification Receipt" in res["markdown"]
+    assert "auth/removed.py" in res["markdown"]  # deletions are still policed
     assert len(comments) == 1
 
 
@@ -111,3 +131,17 @@ def test_agent_backfill_command_discovers_untested_symbols():
     assert "unused" in res["markdown"]
     assert "test_unused_backfill" in res["markdown"]
     assert len(comments) == 1
+
+
+@pytest.mark.parametrize("command", ["dry-run", "backfill"])
+@pytest.mark.parametrize("event_sha", [None, "event-sha"])
+def test_agent_commands_read_files_at_pr_head(command, event_sha):
+    refs: list = []
+    gh = _mock_github_client([], content_refs=refs)
+    event = _make_event(command).model_copy(update={"head_sha": event_sha})
+
+    res = handle_agent_command(event, _policy(), github_client=gh)
+
+    assert res["status"] == "ok"
+    assert refs == [event_sha or PR_HEAD_SHA] * 2
+    assert "auth/removed.py" not in res["markdown"]

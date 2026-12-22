@@ -95,7 +95,7 @@ npm test
 
 | Variable | Purpose |
 | --- | --- |
-| `GITHUB_WEBHOOK_SECRET` | HMAC-SHA256 secret used to verify `X-Hub-Signature-256` on `POST /webhooks/github` |
+| `GITHUB_WEBHOOK_SECRET` | HMAC-SHA256 secret used to verify `X-Hub-Signature-256` on `POST /webhooks/github` (required when `GITHUB_TOKEN` is set; otherwise webhooks return `503`) |
 | `GITHUB_TOKEN` | GitHub token enabling live PR file fetching, receipt comments, and Check Runs on webhooks |
 | `AGENT_POLICY_PATH` | Optional path to a custom `agent-policy.yml` (defaults to `agent-policy.example.yml`) |
 | `AGENT_AUDIT_LOG` | Path to append-only JSONL audit log (defaults to `.github-agent/audit.jsonl`) |

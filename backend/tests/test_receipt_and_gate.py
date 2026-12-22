@@ -391,3 +391,34 @@ def test_guardrails_evaluate_respects_agent_policy_path(monkeypatch, tmp_path):
     )
     assert explicit_resp.status_code == 200
     assert explicit_resp.json()["conclusion"] == "failure"
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("fastapi") is None,
+    reason="fastapi is not installed in this environment",
+)
+def test_live_webhook_without_secret_fails_closed(monkeypatch, caplog):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    def forbidden_client(*args, **kwargs):
+        raise AssertionError("GitHub must not be contacted for unauthenticated webhooks")
+
+    monkeypatch.setattr(main, "GitHubClient", forbidden_client)
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    monkeypatch.delenv("GITHUB_WEBHOOK_SECRET", raising=False)
+
+    with TestClient(main.app) as client:  # context manager runs startup
+        assert "GITHUB_WEBHOOK_SECRET is not set" in caplog.text
+        resp = client.post(
+            "/webhooks/github",
+            json={
+                "action": "opened",
+                "number": 12,
+                "repository": {"full_name": "acme/repo"},
+                "pull_request": {"head": {"ref": "feat/x", "sha": "1234"}},
+            },
+            headers={"X-GitHub-Event": "pull_request"},
+        )
+    assert resp.status_code == 503
