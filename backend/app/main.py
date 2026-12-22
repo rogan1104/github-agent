@@ -31,6 +31,14 @@ DEFAULT_POLICY_PATH = Path(__file__).resolve().parents[2] / "agent-policy.exampl
 app = FastAPI(title="GitHub Agent", version="0.1.0")
 
 
+def _resolve_policy_path(explicit_path: Optional[str] = None) -> Path:
+    """Resolve the policy path: explicit path, then ``AGENT_POLICY_PATH``, then default."""
+    if explicit_path:
+        return Path(explicit_path)
+    env_path = os.environ.get("AGENT_POLICY_PATH", "").strip()
+    return Path(env_path) if env_path else DEFAULT_POLICY_PATH
+
+
 class GuardrailsEvaluatePayload(EvaluationRequest):
     """HTTP request payload extending ``EvaluationRequest`` with optional policy."""
 
@@ -53,9 +61,7 @@ async def root() -> Dict[str, str]:
 @app.get("/dashboard", response_class=HTMLResponse)
 async def dashboard() -> HTMLResponse:
     """Serve the interactive Guardrail Dashboard HTML page."""
-    policy_path_env = os.environ.get("AGENT_POLICY_PATH", "").strip()
-    policy_path = Path(policy_path_env) if policy_path_env else DEFAULT_POLICY_PATH
-    policy = load_policy(policy_path)
+    policy = load_policy(_resolve_policy_path())
     return HTMLResponse(content=render_dashboard_html(policy))
 
 
@@ -74,8 +80,7 @@ async def guardrails_evaluate(payload: GuardrailsEvaluatePayload) -> MergeGateDe
         if payload.policy is not None:
             policy = payload.policy
         else:
-            policy_path = Path(payload.policy_path) if payload.policy_path else DEFAULT_POLICY_PATH
-            policy = load_policy(policy_path)
+            policy = load_policy(_resolve_policy_path(payload.policy_path))
         return evaluate_pull_request(payload, policy)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -111,9 +116,7 @@ async def github_webhook(
 
     github_token = os.environ.get("GITHUB_TOKEN", "").strip()
     if parsed.event_type == "issue_comment" and parsed.command:
-        policy_path_env = os.environ.get("AGENT_POLICY_PATH", "").strip()
-        policy_path = Path(policy_path_env) if policy_path_env else DEFAULT_POLICY_PATH
-        policy = load_policy(policy_path)
+        policy = load_policy(_resolve_policy_path())
         if github_token and parsed.repo_full_name and parsed.pr_number is not None:
             with GitHubClient(token=github_token) as gh:
                 cmd_result = handle_agent_command(parsed, policy, github_client=gh)
@@ -137,9 +140,7 @@ async def github_webhook(
         and parsed.repo_full_name
         and parsed.pr_number is not None
     ):
-        policy_path_env = os.environ.get("AGENT_POLICY_PATH", "").strip()
-        policy_path = Path(policy_path_env) if policy_path_env else DEFAULT_POLICY_PATH
-        policy = load_policy(policy_path)
+        policy = load_policy(_resolve_policy_path())
         has_override = policy.guardrails.allow_no_fly_override_label in parsed.labels
 
         with GitHubClient(token=github_token) as gh:

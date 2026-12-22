@@ -352,3 +352,42 @@ def test_fastapi_endpoints(monkeypatch):
     assert ok_resp.status_code == 200
     assert ok_resp.json()["status"] == "accepted"
     assert ok_resp.json()["event"]["pr_number"] == 12
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("fastapi") is None,
+    reason="fastapi is not installed in this environment",
+)
+def test_guardrails_evaluate_respects_agent_policy_path(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    def write_policy(name: str, allowed_path: str) -> str:
+        path = tmp_path / name
+        path.write_text(
+            'version: "1.0"\n'
+            "allowed_scopes:\n"
+            '  - name: "custom-scope"\n'
+            f'    allowed_paths: ["{allowed_path}"]\n',
+            encoding="utf-8",
+        )
+        return str(path)
+
+    # "custom-scope" does not exist in the default policy, so these requests
+    # only succeed when the intended policy file is loaded.
+    monkeypatch.setenv("AGENT_POLICY_PATH", write_policy("env.yml", "env_only/**"))
+    explicit_path = write_policy("explicit.yml", "explicit_only/**")
+    client = TestClient(app)
+    payload = {"changed_files": ["env_only/a.py"], "active_scope_name": "custom-scope"}
+
+    env_resp = client.post("/guardrails/evaluate", json=payload)
+    assert env_resp.status_code == 200
+    assert env_resp.json()["conclusion"] == "success"
+
+    # An explicit policy_path takes precedence over the environment variable.
+    explicit_resp = client.post(
+        "/guardrails/evaluate", json={**payload, "policy_path": explicit_path}
+    )
+    assert explicit_resp.status_code == 200
+    assert explicit_resp.json()["conclusion"] == "failure"
