@@ -13,6 +13,10 @@ from ..guardrails.ast_checker import (
     diff_modified_symbols,
     get_parser_backend,
 )
+from ..guardrails.js_ast_checker import (
+    diff_modified_js_symbols,
+    is_js_ts_file,
+)
 from ..guardrails.intent_checker import check_intent_alignment
 from ..guardrails.policy_engine import (
     PolicyViolation,
@@ -127,10 +131,13 @@ def evaluate_pull_request(
 
     for file_diff in request.file_diffs or []:
         norm_path = normalize_path(file_diff.path)
-        if not norm_path.endswith(".py"):
+        if norm_path.endswith(".py"):
+            diff = diff_modified_symbols(file_diff.before_source, file_diff.after_source)
+        elif is_js_ts_file(norm_path):
+            diff = diff_modified_js_symbols(file_diff.before_source, file_diff.after_source)
+        else:
             continue
 
-        diff = diff_modified_symbols(file_diff.before_source, file_diff.after_source)
         parser_backend = diff.backend
 
         if not diff.syntax_valid:

@@ -24,6 +24,12 @@ from .intent_checker import (
     IntentJudgeFn,
     check_intent_alignment,
 )
+from .js_ast_checker import (
+    JS_TS_EXTENSIONS,
+    diff_modified_js_symbols,
+    is_js_ts_file,
+    parse_js_symbols,
+)
 from .policy_engine import (
     PolicyCheckResult,
     PolicyViolation,
@@ -55,6 +61,7 @@ __all__ = [
     "IntentCheckResult",
     "IntentDriftFinding",
     "IntentJudgeFn",
+    "JS_TS_EXTENSIONS",
     "PRVerificationReceipt",
     "ParsedFile",
     "PolicyCheckResult",
@@ -69,11 +76,14 @@ __all__ = [
     "check_intent_alignment",
     "check_symbol_scope",
     "compute_receipt_signature",
+    "diff_modified_js_symbols",
     "diff_modified_symbols",
     "evaluate_changed_files",
     "get_parser_backend",
+    "is_js_ts_file",
     "matches_pattern",
     "normalize_path",
+    "parse_js_symbols",
     "parse_python_symbols",
     "render_receipt_markdown",
     "scan_diff_for_secrets",

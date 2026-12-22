@@ -18,6 +18,7 @@ from .audit_log import AuditSummary, DEFAULT_AUDIT_LOG_PATH, summarize_audit_his
 from .config import AgentPolicy, load_policy
 from .dashboard import render_dashboard_html
 from .github_app.client import GitHubClient
+from .github_app.commands import handle_agent_command
 from .github_app.merge_gate import (
     EvaluationRequest,
     MergeGateDecision,
@@ -109,6 +110,27 @@ async def github_webhook(
         return {"status": "ignored", "event_type": x_github_event}
 
     github_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if parsed.event_type == "issue_comment" and parsed.command:
+        policy_path_env = os.environ.get("AGENT_POLICY_PATH", "").strip()
+        policy_path = Path(policy_path_env) if policy_path_env else DEFAULT_POLICY_PATH
+        policy = load_policy(policy_path)
+        if github_token and parsed.repo_full_name and parsed.pr_number is not None:
+            with GitHubClient(token=github_token) as gh:
+                cmd_result = handle_agent_command(parsed, policy, github_client=gh)
+            return {
+                "status": "executed",
+                "mode": "live",
+                "event": parsed.model_dump(),
+                "result": cmd_result,
+            }
+        cmd_result = handle_agent_command(parsed, policy, github_client=None)
+        return {
+            "status": "accepted",
+            "mode": "dry_run",
+            "event": parsed.model_dump(),
+            "result": cmd_result,
+        }
+
     if (
         parsed.event_type == "pull_request"
         and github_token

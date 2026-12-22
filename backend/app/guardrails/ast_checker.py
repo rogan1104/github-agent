@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from .policy_engine import PolicyViolation, Severity
 
-ParserBackend = Literal["tree-sitter", "stdlib-ast"]
+ParserBackend = Literal["tree-sitter", "stdlib-ast", "tree-sitter-js", "js-heuristic"]
 SymbolKind = Literal["function", "async_function", "class", "method"]
 CallerUsage = Literal["import", "call", "reference"]
 

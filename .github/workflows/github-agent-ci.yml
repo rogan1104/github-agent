@@ -29,3 +29,12 @@ jobs:
 
       - name: Run Phase 3 V1-to-V2 migration demo
         run: python3 examples/sample_v1_v2_repo/run_demo.py
+
+      - name: Set up Node.js for IDE extension tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run IDE extension unit tests
+        working-directory: ide-extension
+        run: npm test

@@ -36,6 +36,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./"
+    "compile": "tsc -p ./",
+    "test": "node --test tests/core.test.mjs"
   }
 }
