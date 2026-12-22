@@ -41,7 +41,7 @@
 ### Phase 2 — IDE Integration
 - [x] Framework-agnostic core modules (`scopeLock.ts`, `watcher.ts`, `quarantineBranchManager.ts`, `approvalReceipts.ts`) and VS Code/Cursor entrypoint (`extension.ts`)
 - [x] Backend signed `ApprovalReceipt` verifier (`receipt_verifier.py`) integrated with merge gate using canonical JSON HMAC-SHA256 signatures
-- [ ] Live VS Code/Cursor packaging & `tsc` compilation verification (requires `typescript` + `@types/vscode` install)
+- [x] Live VS Code packaging, strict `tsc` compilation, and in-editor Scope Lock / Guardrail Status verification
 
 ### Phase 3 — Autonomous Execution
 - [x] Dry-run migration risk tiering (`SAFE_AUTO_MIGRATE` / `NEEDS_HUMAN_REVIEW` / `DYNAMIC_RISKY`) and Pytest backfill stub discovery
