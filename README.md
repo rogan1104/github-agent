@@ -65,6 +65,11 @@ pytest -v
 # Run end-to-end Phase 3 V1 -> V2 migration demo
 cd ..
 python3 examples/sample_v1_v2_repo/run_demo.py
+
+# Validate policy & run deterministic guardrail benchmark scorecard
+cd backend
+python3 -m app.cli validate-policy --policy ../agent-policy.example.yml
+python3 -m app.cli benchmark
 ```
 
 ## Environment Variables

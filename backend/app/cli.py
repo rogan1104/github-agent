@@ -10,11 +10,13 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .audit_log import DEFAULT_AUDIT_LOG_PATH, summarize_audit_history
+from .benchmark import render_benchmark_scorecard, run_guardrail_benchmark
 from .config import load_policy
 from .github_app.merge_gate import EvaluationRequest, evaluate_pull_request
 from .graph.dry_run import run_migration_dry_run
 from .graph.test_backfill import find_untested_symbols
 from .guardrails.policy_engine import evaluate_changed_files
+from .guardrails.policy_validator import validate_policy
 from .hooks import install_pre_commit_hook, uninstall_pre_commit_hook
 
 
@@ -177,6 +179,37 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_validate_policy(args: argparse.Namespace) -> int:
+    policy = load_policy(args.policy)
+    report = validate_policy(policy)
+    if args.json:
+        print(json.dumps(report.model_dump(), indent=2))
+    else:
+        status = "VALID" if report.valid else "INVALID"
+        print(
+            f"Policy Validation: {status} "
+            f"(errors={report.error_count}, warnings={report.warning_count})"
+        )
+        for issue in report.issues:
+            print(
+                f"  [{issue.severity.upper()}] {issue.code} ({issue.location}): {issue.message}"
+            )
+    if not report.valid:
+        return 1
+    if args.strict and report.warning_count > 0:
+        return 1
+    return 0
+
+
+def _cmd_benchmark(args: argparse.Namespace) -> int:
+    report = run_guardrail_benchmark()
+    if args.json:
+        print(json.dumps(report.model_dump(), indent=2))
+    else:
+        print(render_benchmark_scorecard(report))
+    return 0 if report.passed_cases == report.total_cases else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="github-agent",
@@ -221,6 +254,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--limit", type=int, default=20, help="Max recent entries to summarize")
     p_audit.add_argument("--json", action="store_true", help="Output strict JSON")
     p_audit.set_defaults(func=_cmd_audit)
+
+    p_val = sub.add_parser("validate-policy", help="Validate agent-policy.yml semantics")
+    p_val.add_argument("--policy", required=True, help="Path to agent-policy.yml")
+    p_val.add_argument("--strict", action="store_true", help="Fail (exit 1) on warnings too")
+    p_val.add_argument("--json", action="store_true", help="Output strict JSON")
+    p_val.set_defaults(func=_cmd_validate_policy)
+
+    p_bench = sub.add_parser("benchmark", help="Run deterministic guardrail benchmark scorecard")
+    p_bench.add_argument("--json", action="store_true", help="Output strict JSON")
+    p_bench.set_defaults(func=_cmd_benchmark)
 
     return parser
 

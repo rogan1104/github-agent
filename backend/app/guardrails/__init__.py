@@ -38,6 +38,11 @@ from .policy_engine import (
     matches_pattern,
     normalize_path,
 )
+from .policy_validator import (
+    PolicyIssue,
+    PolicyValidationReport,
+    validate_policy,
+)
 from .receipt import (
     PRVerificationReceipt,
     render_receipt_markdown,
@@ -65,6 +70,8 @@ __all__ = [
     "PRVerificationReceipt",
     "ParsedFile",
     "PolicyCheckResult",
+    "PolicyIssue",
+    "PolicyValidationReport",
     "PolicyViolation",
     "SecretFinding",
     "Severity",
@@ -88,5 +95,6 @@ __all__ = [
     "render_receipt_markdown",
     "scan_diff_for_secrets",
     "sign_receipt",
+    "validate_policy",
     "verify_approval_receipt",
 ]
