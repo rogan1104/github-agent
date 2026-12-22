@@ -38,5 +38,10 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "test": "node --test tests/core.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "~1.90.0",
+    "typescript": "^5.9.3"
   }
 }
