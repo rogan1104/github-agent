@@ -68,7 +68,7 @@ def main() -> None:
                 name="billing-v2-migration",
                 allowed_paths=["billing.py"],
                 allowed_symbols=["legacy_calculate_tax"],
-                intent="Migrate legacy_calculate_tax from float math to Decimal V2",
+                intent="Migrate billing tax calculation from V1 float to V2 Decimal",
             )
         ],
         migration_rules=[

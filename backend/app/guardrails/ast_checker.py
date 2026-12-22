@@ -1,15 +1,16 @@
 """AST diff checker, symbol-level scope locking, and caller impact tracing.
 
-Uses Tree-sitter (`tree-sitter` + `tree-sitter-python`) when installed, with a
-deterministic Python stdlib `ast` fallback so guardrails operate consistently
-even in environments without native Tree-sitter wheels.
+Python's stdlib `ast` is authoritative for syntax validity, body hashes,
+signatures, and imports. When installed, Tree-sitter (`tree-sitter` +
+`tree-sitter-python`) only indexes symbol line spans, so guardrail decisions
+are identical with and without the native wheels.
 """
 
 from __future__ import annotations
 
 import ast
 import hashlib
-from typing import Dict, List, Literal, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple, Union
 
 from pydantic import BaseModel, Field
 
@@ -110,12 +111,6 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _normalize_whitespace(source_segment: str) -> str:
-    """Collapse indentation-independent trailing spaces and blank lines."""
-    lines = [line.strip() for line in source_segment.splitlines() if line.strip()]
-    return "\n".join(lines)
-
-
 def _format_func_signature_ast(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> str:
     """Build a normalized parameter signature string from an AST function node."""
     args = node.args
@@ -187,8 +182,10 @@ def _function_body_digest_ast(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]
 def _parse_with_stdlib_ast(source: str) -> ParsedFile:
     try:
         tree = ast.parse(source)
-    except SyntaxError as exc:
-        msg = f"Line {exc.lineno}: {exc.msg}" if exc.lineno else str(exc.msg)
+    except (SyntaxError, ValueError) as exc:  # ValueError: e.g. null bytes
+        lineno = getattr(exc, "lineno", None)
+        detail = getattr(exc, "msg", None) or str(exc)
+        msg = f"Line {lineno}: {detail}" if lineno else detail
         return ParsedFile(
             symbols=[],
             imports=[],
@@ -262,155 +259,50 @@ def _parse_with_stdlib_ast(source: str) -> ParsedFile:
 
 
 # ---------------------------------------------------------------------------
-# Optional Tree-sitter Parser
+# Optional Tree-sitter Span Index
 # ---------------------------------------------------------------------------
 
 
-def _ts_node_text(node: object, source_bytes: bytes) -> str:
-    start = getattr(node, "start_byte")
-    end = getattr(node, "end_byte")
-    return source_bytes[start:end].decode("utf-8", errors="replace")
+def _ts_last_code_row(node: Any) -> int:
+    """Return the last row holding code (not a trailing comment) in *node*."""
+    while True:
+        children = [child for child in node.children if child.type != "comment"]
+        if not children:
+            return int(node.end_point[0])
+        node = children[-1]
 
 
-def _ts_format_params(func_node: object, source_bytes: bytes) -> str:
-    params_node = func_node.child_by_field_name("parameters")  # type: ignore[attr-defined]
-    if params_node is None:
-        return "()"
-    raw = _ts_node_text(params_node, source_bytes).strip()
-    if raw.startswith("(") and raw.endswith(")"):
-        inner = raw[1:-1].strip()
-    else:
-        inner = raw
-    if not inner:
-        return "()"
-    parts: List[str] = []
-    for item in inner.split(","):
-        token = item.strip()
-        if not token:
-            continue
-        if "=" in token:
-            name_part = token.split("=", 1)[0].split(":", 1)[0].strip()
-            parts.append(f"{name_part}=...")
-        else:
-            name_part = token.split(":", 1)[0].strip()
-            parts.append(name_part)
-    return f"({', '.join(parts)})"
+def _ts_index_end_lines(source: str) -> Dict[Tuple[str, int], int]:
+    """Map each ``(definition name, start line)`` to its last line."""
+    # Tree-sitter only counts "\n" as a row break; `ast` also counts "\r".
+    source_bytes = source.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+    parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_python.language()))
+    tree = parser.parse(source_bytes)
+
+    index: Dict[Tuple[str, int], int] = {}
+    if tree.root_node.has_error:
+        return index
+    stack: List[Any] = [tree.root_node]
+    while stack:
+        node = stack.pop()
+        if node.type in ("function_definition", "class_definition"):
+            name_node = node.child_by_field_name("name")
+            if name_node is not None:
+                name = source_bytes[name_node.start_byte : name_node.end_byte].decode("utf-8")
+                index[(name, node.start_point[0] + 1)] = _ts_last_code_row(node) + 1
+        stack.extend(node.children)
+    return index
 
 
 def _parse_with_tree_sitter(source: str) -> ParsedFile:
-    lang = tree_sitter.Language(tree_sitter_python.language())
-    parser = tree_sitter.Parser(lang)
-    source_bytes = source.encode("utf-8")
-    tree = parser.parse(source_bytes)
-    root = tree.root_node
-
-    if root.has_error:
-        return ParsedFile(
-            symbols=[],
-            imports=[],
-            syntax_valid=False,
-            syntax_error="Tree-sitter detected a syntax error in Python source.",
-            backend="tree-sitter",
-        )
-
-    symbols: List[SymbolInfo] = []
-    imports: List[str] = []
-
-    def _collect_imports(node: object) -> None:
-        node_type = getattr(node, "type")
-        if node_type in ("import_statement", "import_from_statement"):
-            text = _normalize_whitespace(_ts_node_text(node, source_bytes))
-            if text and text not in imports:
-                imports.append(text)
-            return
-        for child in getattr(node, "children", []):
-            _collect_imports(child)
-
-    def _visit_block(nodes: List[object], scope_prefix: List[str], in_class: bool) -> None:
-        for node in nodes:
-            target = node
-            decorators_text = ""
-            if getattr(node, "type") == "decorated_definition":
-                deco_parts = [
-                    _normalize_whitespace(_ts_node_text(ch, source_bytes))
-                    for ch in getattr(node, "children", [])
-                    if getattr(ch, "type") == "decorator"
-                ]
-                decorators_text = "\n".join(deco_parts)
-                definition = node.child_by_field_name("definition")  # type: ignore[attr-defined]
-                if definition is None:
-                    continue
-                target = definition
-
-            ntype = getattr(target, "type")
-            if ntype == "function_definition":
-                name_node = target.child_by_field_name("name")  # type: ignore[attr-defined]
-                if name_node is None:
-                    continue
-                name = _ts_node_text(name_node, source_bytes)
-                raw_header = _ts_node_text(target, source_bytes).lstrip()
-                is_async = raw_header.startswith("async ")
-                if in_class:
-                    kind: SymbolKind = "method"
-                elif is_async:
-                    kind = "async_function"
-                else:
-                    kind = "function"
-                qname = ".".join(scope_prefix + [name]) if scope_prefix else name
-                body_text = _normalize_whitespace(_ts_node_text(target, source_bytes))
-                digest_input = f"{decorators_text}\n{body_text}" if decorators_text else body_text
-                symbols.append(
-                    SymbolInfo(
-                        name=name,
-                        qualified_name=qname,
-                        kind=kind,
-                        start_line=getattr(node, "start_point")[0] + 1,
-                        end_line=getattr(node, "end_point")[0] + 1,
-                        signature=_ts_format_params(target, source_bytes),
-                        body_hash=_sha256_text(digest_input),
-                    )
-                )
-            elif ntype == "class_definition":
-                name_node = target.child_by_field_name("name")  # type: ignore[attr-defined]
-                if name_node is None:
-                    continue
-                name = _ts_node_text(name_node, source_bytes)
-                supers_node = target.child_by_field_name("superclasses")  # type: ignore[attr-defined]
-                signature = _ts_node_text(supers_node, source_bytes).strip() if supers_node else "()"
-                qname = ".".join(scope_prefix + [name]) if scope_prefix else name
-                body_node = target.child_by_field_name("body")  # type: ignore[attr-defined]
-                skeleton: List[str] = [f"name={name}", f"sig={signature}", f"deco={decorators_text}"]
-                body_children: List[object] = list(getattr(body_node, "children", [])) if body_node else []
-                for ch in body_children:
-                    ct = getattr(ch, "type")
-                    if ct in ("function_definition", "class_definition", "decorated_definition"):
-                        continue
-                    text = _normalize_whitespace(_ts_node_text(ch, source_bytes))
-                    if text:
-                        skeleton.append(f"stmt:{text}")
-                symbols.append(
-                    SymbolInfo(
-                        name=name,
-                        qualified_name=qname,
-                        kind="class",
-                        start_line=getattr(node, "start_point")[0] + 1,
-                        end_line=getattr(node, "end_point")[0] + 1,
-                        signature=signature,
-                        body_hash=_sha256_text("\n".join(skeleton)),
-                    )
-                )
-                _visit_block(body_children, scope_prefix + [name], in_class=True)
-
-    _collect_imports(root)
-    _visit_block(list(getattr(root, "children", [])), [], in_class=False)
-
-    return ParsedFile(
-        symbols=symbols,
-        imports=imports,
-        syntax_valid=True,
-        syntax_error=None,
-        backend="tree-sitter",
-    )
+    """Parse with `ast`, taking symbol spans from Tree-sitter where it has them."""
+    parsed = _parse_with_stdlib_ast(source)
+    parsed.backend = "tree-sitter"
+    if parsed.syntax_valid and parsed.symbols:
+        end_lines = _ts_index_end_lines(source)
+        for sym in parsed.symbols:
+            sym.end_line = end_lines.get((sym.name, sym.start_line), sym.end_line)
+    return parsed
 
 
 # ---------------------------------------------------------------------------
@@ -429,8 +321,8 @@ def diff_modified_symbols(before_source: str, after_source: str) -> SymbolDiffRe
     """Compare symbols between *before_source* and *after_source*.
 
     Only symbols whose normalized ``body_hash``, ``signature``, or ``kind``
-    changed are placed in ``modified``. Whitespace-only or comment-only edits
-    under the stdlib AST backend remain in ``unchanged``.
+    changed are placed in ``modified``. Formatting-only or comment-only edits
+    remain in ``unchanged``.
     """
     before = parse_python_symbols(before_source)
     after = parse_python_symbols(after_source)

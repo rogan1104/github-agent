@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import pytest
+
+from app.config import AgentPolicy, GuardrailsConfig, ScopeRule
+from app.github_app import EvaluationRequest, FileDiff, evaluate_pull_request
 from app.guardrails import (
     Severity,
     build_caller_impact_map,
@@ -10,6 +14,7 @@ from app.guardrails import (
     get_parser_backend,
     parse_python_symbols,
 )
+from app.guardrails import ast_checker
 
 
 def test_parse_python_symbols_extracts_functions_classes_methods_and_imports():
@@ -175,3 +180,115 @@ def test_build_caller_impact_map_traces_imports_and_calls_across_files():
     assert any(c.file == "api/checkout.py" and c.usage == "call" for c in callers)
     assert any(c.file == "jobs/invoice.py" and c.usage == "call" for c in callers)
     assert all(c.file != "billing/tax.py" for c in callers)
+
+
+# ---------------------------------------------------------------------------
+# Dual-backend regression tests: both backends must reach the same decisions
+# ---------------------------------------------------------------------------
+
+_HAS_TREE_SITTER = ast_checker._TREE_SITTER_AVAILABLE
+
+
+@pytest.fixture(
+    params=[
+        "stdlib-ast",
+        pytest.param(
+            "tree-sitter",
+            marks=pytest.mark.skipif(
+                not _HAS_TREE_SITTER, reason="tree-sitter-python is not installed"
+            ),
+        ),
+    ]
+)
+def backend(request, monkeypatch):
+    monkeypatch.setattr(
+        ast_checker, "_TREE_SITTER_AVAILABLE", request.param == "tree-sitter"
+    )
+    assert get_parser_backend() == request.param
+    return request.param
+
+
+def _modified(before: str, after: str) -> list:
+    diff = diff_modified_symbols(before, after)
+    assert diff.syntax_valid is True
+    return [s.qualified_name for s in diff.modified]
+
+
+def test_dedented_guarded_call_is_blocked(backend):
+    before = "def purge(u):\n    if u.admin:\n        log(u)\n        wipe(u)\n"
+    after = "def purge(u):\n    if u.admin:\n        log(u)\n    wipe(u)\n"
+    assert _modified(before, after) == ["purge"]
+
+    policy = AgentPolicy(
+        version="1.0",
+        allowed_scopes=[
+            ScopeRule(name="s", allowed_paths=["a.py"], allowed_symbols=["other"])
+        ],
+        guardrails=GuardrailsConfig(require_approval_receipt=False),
+    )
+    decision = evaluate_pull_request(
+        EvaluationRequest(
+            changed_files=["a.py"],
+            active_scope_name="s",
+            file_diffs=[FileDiff(path="a.py", before_source=before, after_source=after)],
+        ),
+        policy,
+    )
+    assert decision.conclusion == "failure"
+    assert "ast_scope_drift" in [v.kind for v in decision.receipt.violations]
+    assert decision.receipt.parser_backend == backend
+
+
+def test_multiline_string_whitespace_is_a_modification(backend):
+    before = 'def f():\n    return """a\n  b"""\n'
+    after = 'def f():\n    return """a\n      b"""\n'
+    assert _modified(before, after) == ["f"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'print "hi"\n',
+        "def f():\n    x = 1\n      y = 2\n",
+        "def f():\n",
+        "def f(a=1, b): pass\n",
+        "x = 1\0\n",
+    ],
+    ids=["py2-print", "bad-indent", "empty-body", "default-order", "null-byte"],
+)
+def test_invalid_python_is_rejected(backend, source):
+    parsed = parse_python_symbols(source)
+    assert parsed.syntax_valid is False
+    assert parsed.syntax_error
+    assert parsed.backend == backend
+
+
+def test_comment_and_formatting_edits_are_not_modifications(backend):
+    before = "def f(a,b):\n    return a+b\n"
+    after = "def f( a, b ):\n    # explain\n\n    return a + b  # sum\n"
+    assert _modified(before, after) == []
+
+
+def test_imports_are_module_names(backend):
+    parsed = parse_python_symbols("import os, sys as s\nfrom a.b import c as d\n")
+    assert parsed.imports == ["os", "sys", "a.b.c"]
+
+
+def test_complex_annotated_signature(backend):
+    source = (
+        "def f(x: Dict[str, int], sep=',', *, "
+        "cb: Callable[[int, str], None] = None, **kw): pass\n"
+    )
+    assert parse_python_symbols(source).symbols[0].signature == "(x, sep=..., *, cb=..., **kw)"
+
+
+@pytest.mark.skipif(not _HAS_TREE_SITTER, reason="tree-sitter-python is not installed")
+def test_backends_return_identical_symbols():
+    source = (
+        "@deco\ndef f():\n    return 1\n    # trailing comment\n\n"
+        "class C:\n    async def m(self):\n        return (\n            1\n        )\n"
+    )
+    native = ast_checker._parse_with_tree_sitter(source).model_dump(exclude={"backend"})
+    fallback = ast_checker._parse_with_stdlib_ast(source).model_dump(exclude={"backend"})
+    assert native == fallback
+    assert ("f", 2) in ast_checker._ts_index_end_lines(source)
